@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="ASM angle mark">
+  <rect width="120" height="120" rx="22" fill="#071926"/>
+  <g transform="translate(11 12)">
+    <path fill="#eff7ff" d="M5.6 75.51 39 7H58L31 62.38Z"/>
+    <path fill="#6493ff" d="M63 17 97 87H78L53.5 36.5Z"/>
+    <path stroke="#071926" stroke-width="17" d="M5.6 85.5 75.14 50.17"/>
+    <path stroke="#58efd1" stroke-width="11" d="M5.6 85.5 75.14 50.17"/>
+    <circle cx="75.14" cy="50.17" r="9.5" stroke="#071926" stroke-width="3" fill="#58efd1"/>
+  </g>
+</svg>
