@@ -6,18 +6,22 @@
 
 [![On a 170M language model, ASM reached validation loss 3.0258 in 539.9 minutes vs. 747.4 for Muon. Watch the 30-second overview.](media/time-to-loss-en.gif)](media/asm-overview.mp4)
 
-On a **170M language model**, ASM reached a validation loss of 3.0258 in **539.9 minutes**. Muon took **747.4 minutes**. That’s **27.8% less time** to reach a target we chose after training, the last point on Muon’s curve. ASM trailed early and pulled ahead later. The full runs took 764.5 minutes for ASM and 747.8 for Muon.
+On a **170M language model** trained on FineWeb, ASM reached a validation loss of about 3.0258 with **29.2% fewer training tokens** than Muon (7.078B vs. 9.998B) and in **27.8% less time** (539.9 vs. 747.4 minutes).
+
+We ran each optimizer once with the same seed and picked three targets from Muon’s validation curve after training. The comparison above uses the last point on that curve. At the first target (3.1167), Muon was slightly ahead. Over the full 10B tokens, ASM took 764.5 minutes and Muon took 747.8.
 
 <details>
-<summary>How much time did ASM save at earlier targets?</summary>
+<summary>How did the comparison change as loss fell?</summary>
 
-| Validation loss ↓ | Muon | ASM | Time saved |
-| ---: | ---: | ---: | ---: |
-| 3.1167 | 374.7 min | 389.4 min | −3.9% |
-| 3.0457 | 594.6 min | 502.3 min | +15.5% |
-| 3.0258 | 747.4 min | 539.9 min | **+27.8%** |
+| Loss target | Muon (tokens / min) | ASM (tokens / min) | Tokens saved | Time saved |
+| ---: | ---: | ---: | ---: | ---: |
+| 3.1167 | 5.014B / 374.7 | 5.112B / 389.4 | −2.0% | −3.9% |
+| 3.0457 | 7.963B / 594.6 | 6.586B / 502.3 | +17.3% | +15.5% |
+| 3.0258 | 9.998B / 747.4 | 7.078B / 539.9 | **+29.2%** | **+27.8%** |
 
-The animation retraces [Figure 3c](https://arxiv.org/pdf/2612.34357#page=7). [Table 4](https://arxiv.org/pdf/2612.34357#page=9) reports the first evaluation at or below each target, including evaluation time, without interpolation. See Appendix A.7 for the evaluation protocol.
+The animation follows [Figure 3c](https://arxiv.org/pdf/2612.34357#page=7). [Table 4](https://arxiv.org/pdf/2612.34357#page=9) reports elapsed time, including evaluation. We calculated token counts from the training logs. Each update processed 96 × 2,048 = 196,608 training tokens.
+
+We used the first logged evaluation at or below each full-precision target, without interpolation. The targets above are rounded. For the last row, ASM first met the target at step 36,000 and Muon at step 50,850. See [Appendix A.7](https://arxiv.org/pdf/2612.34357#page=17) for the evaluation protocol.
 
 </details>
 
