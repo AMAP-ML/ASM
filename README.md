@@ -1,55 +1,40 @@
 # ASM · Angle-Scheduled Muon
 
-**Higher mean linear top-1 for less than 1% more time per training step.** On ImageNet-100, CUDA Graph ASM gained **0.17 percentage points** over tuned PyTorch Muon (`original`) and took **1.37 ms more per step (+0.94%)**. The result averages three paired seeds on a single H20 per run.
+[ICLR 2027 · Hugging Face](https://huggingface.co/papers/2612.34357) · [Paper PDF](https://arxiv.org/pdf/2612.34357) · [30s video](media/asm-overview.mp4) · [Try it on CPU](#try-it-on-cpu) · [Benchmarks](STUDY.md) · [中文](README.zh-CN.md)
 
-[中文](README.zh-CN.md) · [32s comparison](media/study-en.mp4) · [How ASM works](media/asm-en.mp4) · [CUDA Graph code](serial_replay.py) · [Experiment guide](STUDY.md) · [Share cards and copy](STORY.md)
+**ASM keeps Muon’s update direction and schedules each matrix’s relative step size.** As weights grow, a fixed update becomes a smaller fraction of the weight norm. ASM lets you choose how that fraction changes during training.
 
-[![Angle-Scheduled Muon. Watch the ImageNet-100 comparison.](media/asm.png)](media/study-en.mp4)
+[![On a 170M language model, ASM reached validation loss 3.0258 in 539.9 minutes vs. 747.4 for Muon. Watch the 30-second overview.](media/time-to-loss-en.gif)](media/asm-overview.mp4)
 
-## CUDA Graph ASM vs PyTorch Muon
+On a **170M language model**, ASM reached a validation loss of 3.0258 in **539.9 minutes**. Muon took **747.4 minutes**. That’s **27.8% less time** to reach a target we chose after training, the last point on Muon’s curve. ASM trailed early and pulled ahead later. The full runs took 764.5 minutes for ASM and 747.8 for Muon.
 
-We trained ViT-S/16 for 200 epochs with two augmented views and a LeJEPA-style objective. A linear classifier and a weighted 20-neighbor classifier evaluated the frozen features. Each PyTorch Muon scaling rule and serial ASM had six tuning runs on a training holdout. Replay used the selected 1.5× ASM schedule without further tuning.
+<details>
+<summary>How much time did ASM save at earlier targets?</summary>
 
-| Optimizer | Linear top-1 | kNN-20 | Training step | Peak allocated |
-| --- | ---: | ---: | ---: | ---: |
-| **CUDA Graph ASM** | **68.51 ± 0.29%** | **61.24%** | **147.57 ms** | 20.842 GiB |
-| `torch.optim.Muon` · `original` | 68.33 ± 0.22% | 60.91% | 146.20 ms | 20.733 GiB |
-| `torch.optim.Muon` · `match_rms_adamw` | 67.89 ± 0.31% | 60.81% | 145.96 ms | 20.733 GiB |
-| Serial ASM | 68.51 ± 0.29% | 61.24% | 160.08 ms | 20.739 GiB |
+| Validation loss ↓ | Muon | ASM | Time saved |
+| ---: | ---: | ---: | ---: |
+| 3.1167 | 374.7 min | 389.4 min | −3.9% |
+| 3.0457 | 594.6 min | 502.3 min | +15.5% |
+| 3.0258 | 747.4 min | 539.9 min | **+27.8%** |
 
-Against `original`, the three linear top-1 gaps were **+0.38, −0.06 and +0.20 points**. We average paired differences before rounding and report sample standard deviations. Against `match_rms_adamw`, the gain was **0.62 points** and a step took **1.10% longer**. These jobs ran separately. The small margins may change with the seed or hardware.
+The animation retraces [Figure 3c](https://arxiv.org/pdf/2612.34357#page=7). [Table 4](https://arxiv.org/pdf/2612.34357#page=9) reports the first evaluation at or below each target, including evaluation time, without interpolation. See Appendix A.7 for the evaluation protocol.
 
-**What did replay change?** CUDA Graph captures the 48 matrix updates in their original order. Each step supplies new gradients and a new target angle. This cut step time by **7.82%** relative to serial ASM. All [600 epoch losses and 30 evaluations](study/serial-vs-replay.csv) matched at logged precision. Grouping matrices by shape was faster still at 142.12 ms, with lower mean linear top-1 of 68.04%.
+</details>
 
-Run `python study/report.py` to calculate the table from CSV files with the Python standard library. For the [H20 microbenchmark](benchmark_replay.py) and full runs, follow the [PyTorch 2.10 setup](STUDY.md) and select `--variant replay --index 0`. Replay requires one GPU, fixed contiguous FP32 matrices and dense gradients on every step.
-
-## What does ASM schedule?
-
-ASM uses a Muon-style direction and schedules each matrix’s update norm relative to its weight norm. A fixed update of 0.10 amounts to 1% of a matrix with norm 10 and just 0.5% of one with norm 20. At a target of 1%, ASM gives the two matrices updates of 0.10 and 0.20 before norm restoration.
-
-[![The 127M relative step reaches 1.6% at step 2,000, falls to 0.4% at 8,000 and ends at zero. Click for the video.](media/schedule.gif)](media/asm-en.mp4)
-
-*The target relative step θ(t) for GPT 127M, computed from the [paper preset](asm.py). The ImageNet-100 study uses a separate half-start schedule.*
-
-## Paper results
-
-With the same number of FineWeb tokens, GPT 300M reached a validation NLL of **2.8725** with ASM and 3.0086 with Muon. On CIFAR-100, ResNet-50 gained **3.54 percentage points** in test accuracy.
-
-| Dataset | Model | Metric | Muon | ASM | Change |
-| --- | --- | --- | ---: | ---: | ---: |
-| FineWeb | GPT 127M | NLL ↓ | 3.2017 | **3.1728** | −0.0289 |
-| FineWeb | GPT 300M | NLL ↓ | 3.0086 | **2.8725** | −0.1361 |
-| FineWeb | Llama-style 170M | NLL ↓ | 3.0622 | **2.9988** | −0.0634 |
-| CIFAR-100 | ResNet-50 | Top-1 ↑ | 77.72% | **81.26%** | +3.54 pp |
-| CIFAR-100 | ViT-S | Top-1 ↑ | 71.30% | **73.03%** | +1.73 pp |
-
-The paper reports these results in Tables 1 and 2. GPT and vision numbers are means over three seeds. Compare within rows, since the 170M model uses a different tokenizer and schedule. We have yet to reproduce the full runs with this release.
-
-**Training cost.** At 300M, median time per update rose by 0.88% and peak memory stayed at 22.94 GiB (Table 5). In the 170M run, ASM reached Muon’s final validation loss in 539.9 minutes versus 747.4 minutes. That 27.8% saving applies to this target, selected after training. Over the full run, ASM took 764.5 minutes and Muon took 747.8.
+- **GPT 300M on FineWeb.** At the same token budget, validation NLL fell from 3.0086 to **2.8725**. Median step time rose 0.88% and peak memory stayed at 22.94 GiB.
+- **LeJEPA-style pretraining on ImageNet-100.** In a separate [three-seed study](STUDY.md), CUDA Graph ASM averaged **+0.17 percentage points** in linear top-1 for **0.94% more time per step** vs. tuned PyTorch Muon with `original` scaling.
 
 ## Try it on CPU
 
-Run from the repository root with Python 3.12. This runs two training steps on a tiny transformer with synthetic inputs and writes `runs/demo/model.pt`. Choose a fresh output directory each time.
+**Check the ImageNet-100 numbers with standard Python.** This reads the published CSVs and prints the paired results for both PyTorch Muon scaling rules. No PyTorch install or dataset required.
+
+```bash
+git clone https://github.com/AMAP-ML/ASM.git
+cd ASM
+python study/report.py
+```
+
+**Run two optimizer steps.** From the same directory, use Python 3.12 and synthetic data to train a tiny transformer. Choose a fresh output directory on each run.
 
 ```bash
 python -m venv .venv
@@ -58,7 +43,33 @@ python -m pip install -r requirements.txt
 python train.py 127m --smoke --output runs/demo
 ```
 
-To check the 1% example directly, run this in the same environment. The three columns give the weight norm, update norm and relative step.
+The checkpoint is `runs/demo/model.pt`. For a full run, pick one of the [five training recipes](TRAINING.md). The [CUDA Graph implementation](serial_replay.py) uses a [separate PyTorch 2.10 environment](STUDY.md).
+
+**Use ASM in PyTorch.** Here is a single update on a linear layer with the GPT 127M schedule. In a transformer, pass the hidden weight matrices to ASM and keep embeddings, the output head, biases and normalization parameters in AdamW. See [parameter routing](train.py).
+
+```python
+import torch
+from asm import ASM, RECIPES
+
+layer = torch.nn.Linear(8, 4, bias=False)
+optimizer = ASM([layer.weight], RECIPES["127m"])
+loss = layer(torch.randn(2, 8)).square().mean()
+loss.backward()
+optimizer.step()
+```
+
+## What does ASM schedule?
+
+A fixed update of norm 0.10 moves a matrix of norm 10 by 1%. When the weight norm doubles to 20, that same update moves it by only 0.5%. To keep a 1% target, ASM doubles the update to 0.20.
+
+[![The GPT 127M target rises to 1.6% at step 2,000 and falls to 0.4% at step 8,000. Watch the method animation.](media/schedule.gif)](media/asm-en.mp4)
+
+The [optimizer](asm.py) sets `‖ΔW‖F / ‖W‖F = θ(t)` using Frobenius norms before weight decay or norm restoration. A zero weight or direction gives a zero angular update.
+
+<details>
+<summary>Check the 1% example in PyTorch</summary>
+
+In the environment above, print the weight norm, update norm and relative step.
 
 ```python
 import torch
@@ -76,13 +87,53 @@ for weight in (w, 2 * w):
 20  0.20  1.0%
 ```
 
-[Algorithm 1](asm.py) sets `‖ΔW‖F / ‖W‖F = θ(t)` using Frobenius norms, before weight decay or norm restoration. A zero weight or direction gives a zero angular update. The [trainer](train.py) routes embeddings, output heads and normalization parameters to AdamW.
+</details>
 
-For full runs, see the [five presets, data preparation and evaluation instructions](TRAINING.md). `train.py --method muon` uses the paper baseline. The [separate study](STUDY.md) runs `torch.optim.Muon`.
+## Paper results
 
-## Paper and code
+| Dataset | Model | Metric | Muon | ASM | Change |
+| --- | --- | --- | ---: | ---: | ---: |
+| FineWeb | GPT 127M | NLL ↓ | 3.2017 | **3.1728** | −0.0289 |
+| FineWeb | GPT 300M | NLL ↓ | 3.0086 | **2.8725** | −0.1361 |
+| FineWeb | Llama-style 170M | NLL ↓ | 3.0622 | **2.9988** | −0.0634 |
+| CIFAR-100 | ResNet-50 | Top-1 ↑ | 77.72% | **81.26%** | +3.54 pp |
+| CIFAR-100 | ViT-S | Top-1 ↑ | 71.30% | **73.03%** | +1.73 pp |
 
-*Angle-Scheduled Muon: Replacing Implicit Step Decay with an Explicit Schedule*  
+[Tables 1, 2 and 5](https://arxiv.org/pdf/2612.34357#page=6) use the paper’s Muon baseline (`train.py --method muon`). The GPT and CIFAR-100 scores average three seeds. The final 170M NLL uses a different held-out set from the timing curve above. Compare within each row, since the 170M model uses a different tokenizer and schedule. The full paper runs have yet to be reproduced with this release.
+
+## CUDA Graph ASM vs PyTorch Muon
+
+We trained ViT-S/16 on ImageNet-100 for 200 epochs with a two-view LeJEPA-style objective, then froze the backbone and evaluated linear and kNN classifiers. We tried six settings for each PyTorch Muon scaling rule and serial ASM on a training holdout. CUDA Graph ASM reused the selected 1.5× half-start schedule. Each run used one H20.
+
+| Optimizer | Linear top-1 | kNN-20 | Training step | Peak allocated |
+| --- | ---: | ---: | ---: | ---: |
+| **CUDA Graph ASM** | **68.51 ± 0.29%** | **61.24%** | **147.57 ms** | 20.842 GiB |
+| `torch.optim.Muon` · `original` | 68.33 ± 0.22% | 60.91% | 146.20 ms | 20.733 GiB |
+| `torch.optim.Muon` · `match_rms_adamw` | 67.89 ± 0.31% | 60.81% | 145.96 ms | 20.733 GiB |
+| Serial ASM | 68.51 ± 0.29% | 61.24% | 160.08 ms | 20.739 GiB |
+
+Against `original`, the linear top-1 gaps were **+0.38, −0.06 and +0.20 points** on seeds 53, 54 and 55. We average paired differences before rounding. The ± values are sample standard deviations. Against `match_rms_adamw`, the gain was 0.62 points for 1.10% longer steps. These small margins may vary with the seed and hardware.
+
+**What did CUDA Graph change?** Replaying 48 matrix updates in the same order cut training step time by **7.82%** relative to serial ASM. All [600 epoch losses and 30 evaluations](study/serial-vs-replay.csv) matched at logged precision. Grouping matrices by shape took 142.12 ms per step and reduced mean linear top-1 to 68.04%.
+
+Replay requires one GPU, fixed contiguous FP32 matrices and dense gradients at every step. See the [H20 microbenchmark](benchmark_replay.py), [full protocol and per-seed results](STUDY.md) or [32s comparison](media/study-en.mp4).
+
+## Citation
+
+[*Angle-Scheduled Muon: Replacing Implicit Step Decay with an Explicit Schedule*](https://huggingface.co/papers/2612.34357)
+
 Chengxiang Huang, Haopeng Zhang, Rui Dai, Kaikui Liu, Xiangxiang Chu, Piotr Koniusz
 
-[License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+```bibtex
+@inproceedings{huang2027asm,
+  title = {Angle-Scheduled Muon: Replacing Implicit Step Decay with an Explicit Schedule},
+  author = {Huang, Chengxiang and Zhang, Haopeng and Dai, Rui and Liu, Kaikui and Chu, Xiangxiang and Koniusz, Piotr},
+  booktitle = {International Conference on Learning Representations},
+  year = {2027},
+  url = {https://arxiv.org/abs/2612.34357}
+}
+```
+
+Trying ASM on another model? [Share your results](https://github.com/AMAP-ML/ASM/issues) with the baseline, training budget and time to a common loss target.
+
+[License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Share cards](STORY.md)
