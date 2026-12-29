@@ -2,7 +2,38 @@
 
 [ICLR 2027 · Hugging Face](https://huggingface.co/papers/2612.34357) · [Paper PDF](https://arxiv.org/pdf/2612.34357) · [30s video](media/asm-overview.mp4) · [Try it on CPU](#try-it-on-cpu) · [Benchmarks](STUDY.md) · [中文](README.zh-CN.md)
 
-**ASM keeps Muon’s update direction and schedules each matrix’s relative step size.** As weights grow, a fixed update becomes a smaller fraction of the weight norm. ASM lets you choose how that fraction changes during training.
+**ASM keeps Muon's update direction and lets you schedule the relative step size of each weight matrix.** We measure the relative step by dividing the update norm before weight decay by the weight norm.
+
+In one 127M GPT run on FineWeb, we held Muon's learning rate at 0.02 from step 500 to 12,800. The relative step shrank in all 144 matrices, by **47.0% to 70.9%**. The largest drop was in the attention V matrix in block 20. Its update norm grew by 7.8%, while its weight norm reached 3.70 times its value at step 500.
+
+[**Check the numbers for all 144 matrices**](examples/muon-127m/) · [CSV](examples/muon-127m/muon_127m.csv) · [Try ASM on one layer](#use-asm-in-pytorch)
+
+[![Relative steps in one Muon run, normalized to step 500. The MLP input in block 24 fell 47.0% and attention V in block 20 fell 70.9%.](media/muon-127m.png)](examples/muon-127m/)
+
+The [script](examples/muon-127m/check.py) uses the norms at steps 500 and 12,800. It prints the **59.2%** drop in the global ratio and the **58.93%** median drop across matrices. It needs only Python 3.10 or later.
+
+```bash
+git clone https://github.com/AMAP-ML/ASM.git
+cd ASM
+python3 examples/muon-127m/check.py
+```
+
+## Use ASM in PyTorch
+
+This example uses the GPT 127M schedule for a single update. For a transformer, pass the hidden weight matrices to ASM. Keep embeddings, the output head, biases and normalization parameters in AdamW. See [parameter routing](train.py) and the [five training recipes](TRAINING.md).
+
+```python
+import torch
+from asm import ASM, RECIPES
+
+layer = torch.nn.Linear(8, 4, bias=False)
+optimizer = ASM([layer.weight], RECIPES["127m"])
+loss = layer(torch.randn(2, 8)).square().mean()
+loss.backward()
+optimizer.step()
+```
+
+## Time and tokens to reach the same validation loss
 
 [![On a 170M language model, ASM reached validation loss 3.0258 in 539.9 minutes vs. 747.4 for Muon. Watch the 30-second overview.](media/time-to-loss-en.gif)](media/asm-overview.mp4)
 
@@ -30,12 +61,12 @@ We used the first logged evaluation at or below each full-precision target, with
 
 ## Try it on CPU
 
-**Check the ImageNet-100 numbers with standard Python.** This reads the published CSVs and prints the paired results for both PyTorch Muon scaling rules. No PyTorch install or dataset required.
+**Check the ImageNet-100 numbers with standard Python.** If you already cloned the repo, run just the last line from its root. The script reads the published CSVs and prints the paired results for both PyTorch Muon scaling rules. No PyTorch install or dataset required.
 
 ```bash
 git clone https://github.com/AMAP-ML/ASM.git
 cd ASM
-python study/report.py
+python3 study/report.py
 ```
 
 **Run two optimizer steps.** From the same directory, use Python 3.12 and synthetic data to train a tiny transformer. Choose a fresh output directory on each run.
@@ -48,19 +79,6 @@ python train.py 127m --smoke --output runs/demo
 ```
 
 The checkpoint is `runs/demo/model.pt`. For a full run, pick one of the [five training recipes](TRAINING.md). The [CUDA Graph implementation](serial_replay.py) uses a [separate PyTorch 2.10 environment](STUDY.md).
-
-**Use ASM in PyTorch.** Here is a single update on a linear layer with the GPT 127M schedule. In a transformer, pass the hidden weight matrices to ASM and keep embeddings, the output head, biases and normalization parameters in AdamW. See [parameter routing](train.py).
-
-```python
-import torch
-from asm import ASM, RECIPES
-
-layer = torch.nn.Linear(8, 4, bias=False)
-optimizer = ASM([layer.weight], RECIPES["127m"])
-loss = layer(torch.randn(2, 8)).square().mean()
-loss.backward()
-optimizer.step()
-```
 
 ## What does ASM schedule?
 

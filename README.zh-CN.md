@@ -2,7 +2,38 @@
 
 [ICLR 2027 · Hugging Face](https://huggingface.co/papers/2612.34357) · [论文 PDF](https://arxiv.org/pdf/2612.34357) · [30 秒英文视频](media/asm-overview.mp4) · [在 CPU 上跑两步](#在-cpu-上跑两步) · [实验复现](STUDY.md) · [English](README.md)
 
-**ASM 保留 Muon 的更新方向，让你直接设定每个矩阵的相对步长。** 权重范数翻倍时，同样大小的更新占权重的比例就会减半。用 ASM，你可以自己决定这个比例在训练中如何变化。
+**ASM 沿用 Muon 的更新方向，让你直接设定每个矩阵的相对步长。** 相对步长就是更新范数除以权重范数，更新量取自权重衰减之前。
+
+我们用 Muon 在 FineWeb 上训练了一个 127M GPT。第 500 步到第 12,800 步，学习率一直是 0.02。比较这两步，144 个矩阵的相对步长都变小了，降幅在 **47.0% 到 70.9%** 之间。降幅最大的是 block 20 的注意力 V 矩阵。它的更新范数增加了 7.8%，权重范数则变成了第 500 步时的 3.70 倍。
+
+[**复算 144 个矩阵的降幅**](examples/muon-127m/README.zh-CN.md) · [查看 CSV](examples/muon-127m/muon_127m.csv) · [用 ASM 更新一个线性层](#在-pytorch-中使用-asm)
+
+[![每条曲线以该矩阵第 500 步的相对步长为基准。block 24 的 MLP 输入矩阵下降 47.0%，block 20 的注意力 V 矩阵下降 70.9%。](media/muon-127m-zh.png)](examples/muon-127m/README.zh-CN.md)
+
+用 Python 3.10 或更高版本就能[复算](examples/muon-127m/check.py)。把所有矩阵合起来算，全局相对步长下降了 **59.2%**。逐个矩阵算降幅，再取中位数，得到 **58.93%**。
+
+```bash
+git clone https://github.com/AMAP-ML/ASM.git
+cd ASM
+python3 examples/muon-127m/check.py
+```
+
+## 在 PyTorch 中使用 ASM
+
+下面用 GPT 127M 的调度更新一次线性层。训练 Transformer 时，把隐藏层权重矩阵交给 ASM，词嵌入、输出头、偏置和归一化参数仍由 AdamW 更新。可参考[参数分组代码](train.py)和[五套训练配置](TRAINING.md)。
+
+```python
+import torch
+from asm import ASM, RECIPES
+
+layer = torch.nn.Linear(8, 4, bias=False)
+optimizer = ASM([layer.weight], RECIPES["127m"])
+loss = layer(torch.randn(2, 8)).square().mean()
+loss.backward()
+optimizer.step()
+```
+
+## 达到同一验证损失需要多少时间和 token？
 
 [![在 170M 语言模型上，验证损失降至 3.0258 时，ASM 用了 539.9 分钟，Muon 用了 747.4 分钟。点击观看 30 秒视频。](media/time-to-loss-zh.gif)](media/asm-overview.mp4)
 
@@ -30,12 +61,12 @@
 
 ## 在 CPU 上跑两步
 
-**先用 Python 标准库复算 ImageNet-100 对照结果。** 下面的命令读取仓库中的 CSV，分别与官方 Muon 的两种缩放方式做配对比较。无需安装 PyTorch 或下载数据集。
+**复算 ImageNet-100 对照结果。** 已有仓库时，在根目录执行最后一行即可。脚本读取仓库中的 CSV，分别与官方 Muon 的两种缩放方式做配对比较。无需安装 PyTorch 或下载数据集。
 
 ```bash
 git clone https://github.com/AMAP-ML/ASM.git
 cd ASM
-python study/report.py
+python3 study/report.py
 ```
 
 **再用合成数据训练两步。** 在同一目录下用 Python 3.12 运行以下命令。每次运行请指定新的输出目录。
@@ -48,19 +79,6 @@ python train.py 127m --smoke --output runs/demo
 ```
 
 训练后可在 `runs/demo/model.pt` 找到权重。完整训练可选[五套配置](TRAINING.md)。[CUDA Graph 实现](serial_replay.py) 使用[独立的 PyTorch 2.10 环境](STUDY.md)。
-
-**在 PyTorch 中使用 ASM。** 下例用 GPT 127M 的调度更新一次线性层。训练 Transformer 时，把隐藏层权重矩阵交给 ASM，词嵌入、输出头、偏置和归一化参数仍由 AdamW 更新。可参考[参数分组代码](train.py)。
-
-```python
-import torch
-from asm import ASM, RECIPES
-
-layer = torch.nn.Linear(8, 4, bias=False)
-optimizer = ASM([layer.weight], RECIPES["127m"])
-loss = layer(torch.randn(2, 8)).square().mean()
-loss.backward()
-optimizer.step()
-```
 
 ## ASM 如何控制相对步长？
 
